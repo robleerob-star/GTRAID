@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Rust Raid Cost Calculator</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body{font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif;margin:0;padding:2rem;background:#111;color:#eee}
+    h1{color:#f60;margin-top:0}
+    button{padding:.4rem .8rem;border:none;border-radius:4px;background:#f60;color:#fff;font-weight:700;cursor:pointer}
+    button:hover{background:#ff7b24}
+    table{width:100%;border-collapse:collapse;margin:1rem 0}
+    th,td{padding:.5rem;text-align:left;border-bottom:1px solid #333}
+    th{background:#222}
+    .cost-row td{font-weight:700;background:#181818}
+    .total{font-size:1.2rem;margin:.5rem 0}
+  </style>
+</head>
+<body>
+  <h1>Rust Raid Cost Calculator</h1>
+
+  <label>
+    Pick a structure to add:
+    <select id="structSelect"></select>
+    <button id="addBtn">Add</button>
+  </label>
+  <button id="resetBtn" style="margin-left:1rem">Reset sheet</button>
+
+  <table id="targetTable">
+    <thead>
+      <tr><th>Structure</th><th>Count</th><th>Remove</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <div class="total" id="total"></div>
+
+  <h3>Raw craft materials</h3>
+  <table id="resTable">
+    <thead>
+      <tr><th>Material</th><th>Amount</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+<script>
+/* ---------- 2025-11 game data ---------- */
+const DATA = {
+  "Wooden Door":           {c4:1,  rocket:1,  satchel:2,  exp556:19,  bean:6,   hvRocket:5 },
+  "Sheet Metal Door":      {c4:1,  rocket:2,  satchel:4,  exp556:63,  bean:18,  hvRocket:11},
+  "Garage Door":           {c4:2,  rocket:3,  satchel:9,  exp556:150, bean:42,  hvRocket:12},
+  "Armored Door":          {c4:3,  rocket:5,  satchel:15, exp556:250, bean:69,  hvRocket:42},
+
+  "Wood Wall":             {c4:1,  rocket:2,  satchel:3,  exp556:44,  bean:13,  hvRocket:8 },
+  "Stone Wall":            {c4:2,  rocket:4,  satchel:10, exp556:173, bean:46,  hvRocket:31},
+  "Metal Wall":            {c4:4,  rocket:8,  satchel:23, exp556:399, bean:112, hvRocket:67},
+  "Armored Wall":          {c4:8,  rocket:15, satchel:46, exp556:798, bean:223, hvRocket:134},
+
+  "Wooden Barricade":      {c4:1,  rocket:1,  satchel:1,  exp556:22,  bean:4,   hvRocket:5 },
+  "Stone Barricade":       {c4:1,  rocket:1,  satchel:1,  exp556:11,  bean:2,   hvRocket:2 },
+  "Metal Barricade":       {c4:1,  rocket:3,  satchel:4,  exp556:111, bean:38,  hvRocket:20},
+  "Concrete Barricade":    {c4:1,  rocket:2,  satchel:2,  exp556:53,  bean:10,  hvRocket:10},
+
+  "Shotgun Trap":          {c4:1,  rocket:1,  satchel:2,  exp556:29,  bean:8,   hvRocket:6 },
+  "Turret":                {c4:2,  rocket:4,  satchel:10, exp556:173, bean:46,  hvRocket:31}
+};
+
+/* ---------- craft cost per explosive item ---------- */
+const CRAFT = {
+  c4:          {sulfur:2200, gp:2000,  cloth:30,  tech:2,  hq:0},
+  rocket:      {sulfur:1400, gp:650,   lgf:30,    metal:100, hq:0},
+  satchel:     {sulfur:480,  gp:240,   rope:1,    cloth:1, hq:0},
+  exp556:      {sulfur:10,   gp:10,    metal:5,                   perBullet:true},
+  bean:        {sulfur:60,   gp:30,    metal:20,  hq:0},
+  hvRocket:    {sulfur:200,  gp:100,   metal:20,  lgf:10}
+};
+
+/* ---------- helpers ---------- */
+const $ = q => document.querySelector(q);
+const tbodyT = $('#targetTable tbody');
+const tbodyR = $('#resTable tbody');
+const totalD = $('#total');
+
+let targetList = [];           // [{name, qty}, …]
+
+function initSelect(){
+  const s = $('#structSelect');
+  Object.keys(DATA).sort().forEach(name=>{
+    s.insertAdjacentHTML('beforeend', `<option>${name}</option>`);
+  });
+}
+function renderTargets(){
+  tbodyT.innerHTML='';
+  targetList.forEach((o,idx)=>{
+    tbodyT.insertAdjacentHTML('beforeend',`
+      <tr>
+        <td>${o.name}</td>
+        <td>${o.qty}</td>
+        <td><button onclick="removeTarget(${idx})">✖</button></td>
+      </tr>`);
+  });
+  calcAndShow();
+}
+function removeTarget(i){ targetList.splice(i,1); renderTargets(); }
+function addTarget(){
+  const name = $('#structSelect').value;
+  const existing = targetList.find(x=>x.name===name);
+  if(existing) existing.qty++;
+  else targetList.push({name, qty:1});
+  renderTargets();
+}
+function reset(){ targetList=[]; renderTargets(); }
+
+function calcAndShow(){
+  const need = {c4:0, rocket:0, satchel:0, exp556:0, bean:0, hvRocket:0};
+  targetList.forEach(({name,qty})=>{
+    const row = DATA[name];
+    Object.keys(need).forEach(k=> need[k] += (row[k]||0)*qty );
+  });
+
+  let res = {sulfur:0, gp:0, lgf:0, metal:0, cloth:0, rope:0, tech:0, hq:0};
+  const add = (obj,mul=1)=> Object.keys(obj).forEach(k=> res[k]=(res[k]||0)+obj[k]*mul );
+
+  add(CRAFT.c4, need.c4);
+  add(CRAFT.rocket, need.rocket);
+  add(CRAFT.satchel, need.satchel);
+  add(CRAFT.bean, need.bean);
+  add(CRAFT.hvRocket, need.hvRocket);
+  add(CRAFT.exp556, need.exp556);
+
+  totalD.textContent = `Explosives needed →  C4: ${need.c4}  |  Rockets: ${need.rocket}  |  Satchels: ${need.satchel}  |  Explosive 5.56: ${need.exp556}`;
+  tbodyR.innerHTML = Object.entries(res)
+    .filter(([,v])=>v>0)
+    .map(([k,v])=>`<tr><td>${k}</td><td>${v.toLocaleString()}</td></tr>`).join('');
+}
+
+/* ---------- wire buttons ---------- */
+$('#addBtn').onclick = addTarget;
+$('#resetBtn').onclick = reset;
+initSelect();
+</script>
+</body>
+</html>
